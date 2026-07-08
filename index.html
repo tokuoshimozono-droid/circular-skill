@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>スキル自動振り分けシステム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 p-4 md:p-8 min-h-screen">
+    <div class="max-w-6xl mx-auto">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl md:text-4xl font-bold mb-4 text-indigo-900">スキル自動振り分けシステム</h1>
+            <p class="text-slate-600">
+                選択を外した（不参加の）プレイヤーが持っていたスキルを回収し、<br class="hidden md:block">
+                参加するプレイヤーの特性（業種や既存スキル）に合わせて自動で振り分けます。<br>
+                ※1人あたりの最大スキル保有数は6個まで、重複するスキルは付与されません。
+            </p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <!-- 左カラム：プレイヤー選択 -->
+            <div class="bg-white p-5 md:p-6 rounded-xl shadow-sm lg:col-span-4 border border-slate-200">
+                <h2 class="text-xl font-bold mb-4 border-b-2 border-indigo-100 pb-2 flex justify-between items-center">
+                    <span>参加プレイヤー選択</span>
+                </h2>
+                <p class="text-xs text-slate-500 mb-4">チェックを外したプレイヤーのスキルが他のプレイヤーに分配されます。</p>
+                
+                <div id="player-list" class="space-y-2 mb-6 max-h-[50vh] lg:max-h-none overflow-y-auto pr-2">
+                    <!-- JSで動的にリストを生成します -->
+                </div>
+                
+                <button id="distribute-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg shadow transition duration-200 flex justify-center items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clip-rule="evenodd" />
+                    </svg>
+                    スキルを振り分ける
+                </button>
+            </div>
+
+            <!-- 右カラム：結果表示 -->
+            <div class="bg-white p-5 md:p-6 rounded-xl shadow-sm lg:col-span-8 border border-slate-200">
+                <h2 class="text-xl font-bold mb-4 border-b-2 border-emerald-100 pb-2">現在のプレイヤーステータス</h2>
+                
+                <div id="result-summary" class="mb-5 p-4 bg-slate-50 rounded-lg text-sm text-slate-700 hidden border border-slate-200">
+                    <!-- JSで振り分け結果のサマリーを表示します -->
+                </div>
+
+                <div id="result-container" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+                    <!-- JSで動的にカードを生成します -->
+                </div>
+
+                <!-- スキルカウントエリアの追加 -->
+                <h2 class="text-xl font-bold mb-4 border-b-2 border-blue-100 pb-2 mt-8">場に出ているスキル枚数</h2>
+                <div id="skill-count-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <!-- JSで動的にカウントを生成します -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // プレイヤーの定義（ID、必須フラグ、名前、初期スキル、業種から推測されるベース属性タグ）
+        const players = [
+            { id: 1, required: true, name: "プラスチック製造", skills: ["資源再生", "新素材の活用", "製品設計の改良"], baseTags: ["製造", "物理", "環境"], goalColor: "green" },
+            { id: 2, required: false, name: "アパレル産業", skills: ["情報発信・PR", "サプライチェーン", "デザイン変更"], baseTags: ["製造", "情報", "物流"], goalColor: "green" },
+            { id: 3, required: false, name: "建設業", skills: ["デザイン変更", "エネルギー転換", "施設・設備の強化"], baseTags: ["インフラ", "物理", "製造"], goalColor: "blue" },
+            { id: 4, required: false, name: "食品業界", skills: ["バイオ技術", "サプライチェーン", "施設・設備の強化"], baseTags: ["物理", "環境", "科学"], goalColor: "yellow" },
+            { id: 5, required: false, name: "機械製造", skills: ["製品設計の改良", "サプライチェーン", "資源再生"], baseTags: ["製造", "物理", "インフラ"], goalColor: "yellow" },
+            { id: 6, required: false, name: "物流業", skills: ["サプライチェーン", "地域ネットワーク", "ITテクノロジー"], baseTags: ["物流", "ネットワーク", "インフラ"], goalColor: "blue" },
+            { id: 7, required: true, name: "IT業界", skills: ["ITテクノロジー", "作業代行", "情報発信・PR"], baseTags: ["情報", "科学", "サービス"], goalColor: "green" },
+            { id: 8, required: false, name: "小売業", skills: ["デザイン変更", "情報発信・PR", "エネルギー転換"], baseTags: ["サービス", "コミュニケーション", "情報"], goalColor: "blue" },
+            { id: 9, required: false, name: "廃棄物処理業", skills: ["資源再生", "バイオ技術", "施設・設備の強化"], baseTags: ["環境", "物理", "インフラ"], goalColor: "yellow" },
+            { id: 10, required: true, name: "教育・研究", skills: ["バイオ技術", "製品設計の改良", "地域ネットワーク"], baseTags: ["科学", "コミュニケーション", "情報"], goalColor: "none" },
+            { id: 11, required: true, name: "行政（環境）", skills: ["人材教育・研修", "補助金", "法令の整備"], baseTags: ["行政", "環境", "ルール"], goalColor: "none" },
+            { id: 12, required: true, name: "行政（まちづくり）", skills: ["法令の整備", "施設・設備の強化", "補助金"], baseTags: ["行政", "インフラ", "ルール"], goalColor: "none" }
+        ];
+
+        // 各スキルが持つ属性タグ（相性を計算するために使用）
+        const skillTags = {
+            "資源再生": ["環境", "物理"],
+            "新素材の活用": ["環境", "物理", "製造"],
+            "製品設計の改良": ["製造", "物理"],
+            "情報発信・PR": ["情報", "コミュニケーション"],
+            "サプライチェーン": ["物流", "ネットワーク"],
+            "デザイン変更": ["製造", "情報"],
+            "エネルギー転換": ["環境", "物理"],
+            "施設・設備の強化": ["物理", "インフラ"],
+            "バイオ技術": ["環境", "科学"],
+            "地域ネットワーク": ["コミュニケーション", "ネットワーク"],
+            "ITテクノロジー": ["情報", "科学"],
+            "作業代行": ["物理", "サービス"],
+            "人材教育・研修": ["コミュニケーション", "サービス"],
+            "補助金": ["行政", "お金"],
+            "法令の整備": ["行政", "ルール"]
+        };
+
+        // 場に出ているスキルのカウント順序（A〜P）
+        const SKILL_LIST_ORDER = [
+            { id: 'A', name: '補助金' },
+            { id: 'B', name: '地域ネットワーク' },
+            { id: 'C', name: '資源再生' },
+            { id: 'D', name: '新素材の活用' },
+            { id: 'E', name: 'ITテクノロジー' },
+            { id: 'F', name: 'エネルギー転換' },
+            { id: 'G', name: 'シェアリング' },
+            { id: 'H', name: '人材教育・研修' },
+            { id: 'I', name: '作業代行' },
+            { id: 'J', name: 'バイオ技術' },
+            { id: 'K', name: 'サプライチェーン' },
+            { id: 'L', name: 'デザイン変更' },
+            { id: 'M', name: '情報発信・PR' },
+            { id: 'N', name: '製品設計の改良' },
+            { id: 'O', name: '法令の整備' },
+            { id: 'P', name: '施設・設備の強化' }
+        ];
+
+        const MAX_SKILLS = 6; // 1プレイヤーあたりの最大スキル数
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initUI();
+            // 初期状態での描画（振り分け処理を1度走らせる）
+            distributeSkills(false);
+        });
+
+        // 画面初期化（チェックボックス一覧の作成）
+        function initUI() {
+            const listContainer = document.getElementById('player-list');
+            
+            players.forEach(p => {
+                const label = document.createElement('label');
+                
+                // ゴール条件の色分け用クラスとバッジの設定
+                let colorClass = '';
+                let badgeHtml = '';
+                if (p.goalColor === 'green') {
+                    colorClass = p.required ? 'bg-emerald-100 border-emerald-300' : 'bg-emerald-50 border-emerald-200 hover:bg-emerald-100';
+                    badgeHtml = '<span class="text-[10px] bg-emerald-500 text-white px-1.5 py-0.5 rounded font-bold ml-1">緑</span>';
+                } else if (p.goalColor === 'blue') {
+                    colorClass = p.required ? 'bg-blue-100 border-blue-300' : 'bg-blue-50 border-blue-200 hover:bg-blue-100';
+                    badgeHtml = '<span class="text-[10px] bg-blue-500 text-white px-1.5 py-0.5 rounded font-bold ml-1">青</span>';
+                } else if (p.goalColor === 'yellow') {
+                    colorClass = p.required ? 'bg-amber-100 border-amber-300' : 'bg-amber-50 border-amber-200 hover:bg-amber-100';
+                    badgeHtml = '<span class="text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded font-bold ml-1">黄</span>';
+                } else {
+                    // 色指定がない（その他）のプレイヤー
+                    colorClass = p.required ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200 hover:bg-slate-50';
+                }
+
+                label.className = `flex items-center p-3 rounded-lg border cursor-pointer transition-colors ${colorClass}`;
+                
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.id = `player-${p.id}`;
+                checkbox.value = p.id;
+                checkbox.className = 'w-5 h-5 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500 disabled:opacity-50 bg-white';
+                
+                // 必須プレイヤーは常にチェックされ、変更不可
+                if (p.required) {
+                    checkbox.checked = true;
+                    checkbox.disabled = true;
+                } else {
+                    checkbox.checked = true; // デフォルトで全選択状態
+                }
+
+                const textDiv = document.createElement('div');
+                textDiv.className = 'ml-3 flex-1';
+                textDiv.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-sm ${p.required ? 'text-slate-700' : 'text-slate-800'}">${p.name}</span>
+                        ${p.required ? '<span class="text-[10px] bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded font-bold">必須</span>' : ''}
+                        ${badgeHtml}
+                    </div>
+                    <div class="text-xs text-slate-500 mt-0.5">${p.skills.join(', ')}</div>
+                `;
+
+                label.appendChild(checkbox);
+                label.appendChild(textDiv);
+                listContainer.appendChild(label);
+            });
+
+            document.getElementById('distribute-btn').addEventListener('click', () => distributeSkills(true));
+        }
+
+        // スキル振り分けメインロジック
+        function distributeSkills(isButtonClicked) {
+            const participatingPlayers = [];
+            const unparticipatingPlayers = [];
+
+            // 1. チェックボックスの状態から参加・不参加を仕分け
+            players.forEach(p => {
+                const cb = document.getElementById(`player-${p.id}`);
+                if (cb.checked) {
+                    participatingPlayers.push(p);
+                } else {
+                    unparticipatingPlayers.push(p);
+                }
+            });
+
+            // 【追加条件】参加プレイヤーが10以上の場合は振り分けを行わない
+            if (participatingPlayers.length >= 10) {
+                let activePlayers = participatingPlayers.map(p => ({
+                    ...p,
+                    currentSkills: [...p.skills],
+                    addedSkills: [] // 振り分けなし
+                }));
+                renderResults(activePlayers, 0, [], isButtonClicked, true); // isTooManyフラグをtrueで渡す
+                return;
+            }
+
+            // 2. 振り分け対象（プール）スキルの収集
+            let skillPool = [];
+            unparticipatingPlayers.forEach(p => {
+                skillPool.push(...p.skills);
+            });
+
+            // ランダム性を持たせるためプールをシャッフル
+            skillPool = skillPool.sort(() => Math.random() - 0.5);
+
+            // 3. 参加プレイヤーの初期ステータス準備（相性計算のためのタグを集計）
+            let activePlayers = participatingPlayers.map(p => {
+                let tags = [...p.baseTags];
+                p.skills.forEach(s => {
+                    if(skillTags[s]) tags.push(...skillTags[s]);
+                });
+                return {
+                    ...p,
+                    currentSkills: [...p.skills],
+                    addedSkills: [],
+                    tags: tags
+                };
+            });
+
+            // 4. スキルの分配処理
+            let unassignedSkills = [...skillPool];
+            let discardedSkills = [];
+
+            // 場に出ている特定のスキルの枚数を数える関数
+            const countSkillInPlay = (skillName) => {
+                let count = 0;
+                activePlayers.forEach(p => {
+                    if (p.currentSkills.includes(skillName)) count++;
+                    if (p.addedSkills.includes(skillName)) count++;
+                });
+                return count;
+            };
+
+            // --- メイン分配フェーズ（全体均等化を最優先） ---
+            let progress = true;
+            while(progress && unassignedSkills.length > 0) {
+                progress = false;
+                let nextUnassigned = [];
+                
+                // 現在の参加者全体の中での追加スキルの最小値
+                const globalMinAdded = Math.min(...activePlayers.map(p => p.addedSkills.length));
+                
+                // 毎回シャッフルして偏りを減らす
+                unassignedSkills = unassignedSkills.sort(() => Math.random() - 0.5);
+
+                for (let i = 0; i < unassignedSkills.length; i++) {
+                    let skillToAssign = unassignedSkills[i];
+                    
+                    // 【追加条件】8プレイヤー以下の場合、「サプライチェーン」と「施設・設備の強化」の上限を3枚に制限
+                    if (activePlayers.length <= 8) {
+                        if (skillToAssign === "サプライチェーン" || skillToAssign === "施設・設備の強化") {
+                            if (countSkillInPlay(skillToAssign) >= 3) {
+                                discardedSkills.push(skillToAssign);
+                                continue; // このスキルは破棄して次へ
+                            }
+                        }
+                    }
+
+                    // そのスキルを受け取れる候補者（空き枠あり＆未所持）
+                    let candidates = activePlayers.filter(p => {
+                        const totalSkills = p.currentSkills.length + p.addedSkills.length;
+                        return totalSkills < MAX_SKILLS && 
+                               !p.currentSkills.includes(skillToAssign) && 
+                               !p.addedSkills.includes(skillToAssign);
+                    });
+
+                    // 均等化の鍵: 全体の中で最も追加スキルが少ない候補者だけに絞り込む
+                    let minCandidates = candidates.filter(p => p.addedSkills.length === globalMinAdded);
+                    
+                    if (minCandidates.length > 0) {
+                        // 対象者がいれば相性スコアで決定
+                        const sTags = skillTags[skillToAssign] || [];
+                        let maxScore = -1;
+                        let bestCandidates = [];
+
+                        minCandidates.forEach(candidate => {
+                            let score = 0;
+                            sTags.forEach(tag => {
+                                score += candidate.tags.filter(t => t === tag).length;
+                            });
+                            if (score > maxScore) {
+                                maxScore = score;
+                                bestCandidates = [candidate];
+                            } else if (score === maxScore) {
+                                bestCandidates.push(candidate);
+                            }
+                        });
+
+                        const chosenOne = bestCandidates[Math.floor(Math.random() * bestCandidates.length)];
+                        chosenOne.addedSkills.push(skillToAssign);
+                        chosenOne.tags.push(...sTags);
+                        progress = true; // 分配が進んだのでループを継続する
+                    } else {
+                        // globalMinAdded の人たちが誰も受け取れない場合は、一旦保留して他のスキルを優先
+                        nextUnassigned.push(skillToAssign);
+                    }
+                }
+                unassignedSkills = nextUnassigned;
+            }
+
+            // --- 後処理フェーズ（均等に配りきれなかったスキルの救済） ---
+            // ※「追加スキルが最も少ない人」は受け取れないが、別の（少し追加スキルが多い）人なら受け取れるスキルが残っている場合の処理
+            if (unassignedSkills.length > 0) {
+                let finalUnassigned = [];
+                
+                unassignedSkills.forEach(skillToAssign => {
+                    let candidates = activePlayers.filter(p => {
+                        const totalSkills = p.currentSkills.length + p.addedSkills.length;
+                        return totalSkills < MAX_SKILLS && 
+                               !p.currentSkills.includes(skillToAssign) && 
+                               !p.addedSkills.includes(skillToAssign);
+                    });
+
+                    if (candidates.length > 0) {
+                        // 候補者の中で追加数が最小の人を探す（全体最小でなくても妥協）
+                        const minAddedCount = Math.min(...candidates.map(p => p.addedSkills.length));
+                        let bestCandidatesForSkill = candidates.filter(p => p.addedSkills.length === minAddedCount);
+                        
+                        const sTags = skillTags[skillToAssign] || [];
+                        let maxScore = -1;
+                        let finalCandidates = [];
+                        
+                        bestCandidatesForSkill.forEach(candidate => {
+                            let score = 0;
+                            sTags.forEach(tag => {
+                                score += candidate.tags.filter(t => t === tag).length;
+                            });
+                            if (score > maxScore) {
+                                maxScore = score;
+                                finalCandidates = [candidate];
+                            } else if (score === maxScore) {
+                                finalCandidates.push(candidate);
+                            }
+                        });
+
+                        const chosenOne = finalCandidates[Math.floor(Math.random() * finalCandidates.length)];
+                        chosenOne.addedSkills.push(skillToAssign);
+                        chosenOne.tags.push(...sTags);
+                    } else {
+                        // 本当に誰も受け取れないスキル
+                        finalUnassigned.push(skillToAssign);
+                    }
+                });
+                
+                discardedSkills.push(...finalUnassigned);
+            }
+
+            // 5. 結果の描画
+            renderResults(activePlayers, skillPool.length, discardedSkills, isButtonClicked, false);
+        }
+
+        // 描画処理
+        function renderResults(activePlayers, totalPooled, discardedSkills, isButtonClicked, isTooMany = false) {
+            const container = document.getElementById('result-container');
+            const summary = document.getElementById('result-summary');
+            container.innerHTML = '';
+
+            // サマリーの表示
+            if (isButtonClicked) {
+                summary.style.display = 'block';
+                if (isTooMany) {
+                    // 10人以上の場合は警告メッセージを表示
+                    summary.innerHTML = `
+                        <p class="font-bold mb-1 text-amber-600">スキルの振り分けは行われません</p>
+                        <p>参加プレイヤーが10人以上（現在${activePlayers.length}人）のため、スキルの振り分けをスキップしました。<br>
+                        <span class="text-xs text-slate-500">※スキルの自動振り分けは、参加プレイヤーが9人以下の場合のみ行われます。</span></p>
+                    `;
+                } else if (totalPooled > 0) {
+                    summary.innerHTML = `
+                        <p class="font-bold mb-1">分配結果レポート</p>
+                        <ul class="list-disc pl-5 space-y-1">
+                            <li>プールされたスキル総数: <span class="font-bold">${totalPooled}個</span></li>
+                            <li>無事に分配されたスキル: <span class="font-bold text-emerald-600">${totalPooled - discardedSkills.length}個</span></li>
+                            ${discardedSkills.length > 0 ? 
+                                `<li class="text-rose-600">分配できなかったスキル: <b>${discardedSkills.length}個</b> <span class="text-xs">（${discardedSkills.join(', ')} / 重複や枠の上限による）</span></li>` 
+                                : '<li>全てのスキルが無事に分配されました！</li>'}
+                        </ul>
+                    `;
+                } else {
+                    summary.innerHTML = `<p>振り分けるスキルがありませんでした。</p>`;
+                }
+            } else {
+                summary.style.display = 'none';
+            }
+
+            // 各プレイヤーカードの生成
+            activePlayers.forEach(p => {
+                const totalSkillCount = p.currentSkills.length + p.addedSkills.length;
+                const isMax = totalSkillCount === MAX_SKILLS;
+                
+                // カードの左端にゴールカラーのアクセント線を追加
+                let leftBorderColor = '';
+                if (p.goalColor === 'green') leftBorderColor = 'border-l-emerald-500';
+                else if (p.goalColor === 'blue') leftBorderColor = 'border-l-blue-500';
+                else if (p.goalColor === 'yellow') leftBorderColor = 'border-l-amber-500';
+                else leftBorderColor = 'border-l-slate-300';
+
+                const card = document.createElement('div');
+                card.className = `relative p-4 rounded-xl border-y border-r border-l-[6px] ${leftBorderColor} ${p.addedSkills.length > 0 ? 'bg-emerald-50/50 border-y-emerald-200 border-r-emerald-200' : 'bg-white border-y-slate-200 border-r-slate-200'} shadow-sm transition-all`;
+                
+                // 初期スキルのHTML
+                let skillsHtml = p.currentSkills.map(s => `
+                    <span class="inline-flex items-center px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 m-0.5">
+                        ${s}
+                    </span>
+                `).join('');
+                
+                // 追加スキルのHTML
+                if (p.addedSkills.length > 0) {
+                    skillsHtml += '<div class="mt-2 pt-2 border-t border-slate-200/80 border-dashed">';
+                    skillsHtml += '<span class="text-[10px] text-emerald-600 font-bold block mb-1">追加獲得したスキル:</span>';
+                    skillsHtml += p.addedSkills.map(s => `
+                        <span class="inline-flex items-center px-2 py-1 rounded-md bg-emerald-100 border border-emerald-300 text-xs font-bold text-emerald-800 m-0.5 shadow-sm">
+                            + ${s}
+                        </span>
+                    `).join('');
+                    skillsHtml += '</div>';
+                }
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-start mb-3">
+                        <div>
+                            <span class="text-[10px] text-slate-500 font-mono">ID:${p.id}</span>
+                            <h3 class="font-bold text-slate-800 leading-tight">${p.name}</h3>
+                        </div>
+                        <span class="text-xs font-mono px-2 py-1 rounded-full ${isMax ? 'bg-rose-100 text-rose-700 font-bold' : 'bg-slate-100 text-slate-600'}">
+                            ${totalSkillCount} / ${MAX_SKILLS}
+                        </span>
+                    </div>
+                    <div>${skillsHtml}</div>
+                `;
+                container.appendChild(card);
+            });
+
+            // 場に出ているスキル枚数の集計と描画
+            const countContainer = document.getElementById('skill-count-container');
+            if (countContainer) {
+                countContainer.innerHTML = '';
+                
+                // 集計用のオブジェクトを初期化
+                const skillCounts = {};
+                SKILL_LIST_ORDER.forEach(s => skillCounts[s.name] = 0);
+
+                // 参加プレイヤーのスキルをカウント
+                activePlayers.forEach(p => {
+                    p.currentSkills.forEach(s => {
+                        if (skillCounts[s] !== undefined) skillCounts[s]++;
+                    });
+                    p.addedSkills.forEach(s => {
+                        if (skillCounts[s] !== undefined) skillCounts[s]++;
+                    });
+                });
+
+                // カウント結果を描画
+                SKILL_LIST_ORDER.forEach(skill => {
+                    const count = skillCounts[skill.name] || 0;
+                    const countHtml = `
+                        <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                            <div class="flex items-center gap-2 overflow-hidden">
+                                <span class="font-mono font-bold text-slate-400 w-4 shrink-0">${skill.id}</span>
+                                <span class="text-sm font-medium text-slate-700 truncate" title="${skill.name}">${skill.name}</span>
+                            </div>
+                            <span class="font-bold ml-2 ${count > 0 ? 'text-indigo-600' : 'text-slate-300'}">${count}</span>
+                        </div>
+                    `;
+                    countContainer.insertAdjacentHTML('beforeend', countHtml);
+                });
+            }
+        }
+    </script>
+</body>
+</html>
